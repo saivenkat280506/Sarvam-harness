@@ -18,6 +18,12 @@
 > - Sarvam names and logos belong to Sarvam AI
 > - If anything here breaks a copyright, trademark, law or terms of service, I sincerely apologise and Tell me, and I am ready to delete this repository
 
+## Demo video
+
+[![Watch the Sarvam Harness demo video](docs/screenshots/demo-thumbnail.png)](https://github.com/saivenkat280506/Sarvam-harness/releases/download/v0.1.0/sarvam-harness-demo.mp4)
+
+[Watch the demo](https://github.com/saivenkat280506/Sarvam-harness/releases/download/v0.1.0/sarvam-harness-demo.mp4) (about 2½ minutes, 17 MB; it downloads and plays on your computer). Private paths are blurred.
+
 ## Highlights
 
 | What to look at | In short |
