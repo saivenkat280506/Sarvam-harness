@@ -1,6 +1,6 @@
 # Sarvam Harness
 
-> [!IMPORTANT]
+> [!IMPORTANT NOTE TO SARVAM DEVELOPER TEAM]
 > **An Indian harness with an Indian model, from Sarvam, for Sarvam and for India.**
 >
 > I am Saivenkat, a student. I built this with the limited resources about Sarvam that I could find online, to show that I can do real work for Sarvam and for the nation.
@@ -16,8 +16,7 @@
 >
 > **Respect for your rights**
 > - Sarvam names and logos belong to Sarvam AI
-> - If anything here breaks a copyright, trademark, law or terms of service, I sincerely apologise
-> - Tell me, and I am ready to delete this repository
+> - If anything here breaks a copyright, trademark, law or terms of service, I sincerely apologise and Tell me, and I am ready to delete this repository
 
 ## Highlights
 
@@ -34,7 +33,7 @@
 
 ### Mac: install from Terminal (no security popup)
 
-Paste this into Terminal on a Mac with Apple silicon. Quit Sarvam Harness first if it is already open.
+Paste this into Terminal on a Mac with Apple Silicon. Quit Sarvam Harness first if it is already open.
 
 ```bash
 cd "$(mktemp -d)" &&
