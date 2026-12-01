@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dsh-sarvam",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd sarvam-harness && exec node --env-file-if-exists=../.env --import tsx/esm apps/cli/src/bin.ts web --no-open --port 3091"
+      ],
+      "port": 3091
+    },
+    {
+      "name": "sarvam-harness",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd sarvam-harness && DSH_WEB_DIST_INDEX=apps/web/dist-sarvam/index.html exec node --env-file-if-exists=../.env --import tsx/esm apps/cli/src/bin.ts web --no-open --port 3092"
+      ],
+      "port": 3092
+    }
+  ]
+}
