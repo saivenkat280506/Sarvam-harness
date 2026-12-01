@@ -32,6 +32,26 @@
 
 ## Download
 
+### Mac: install from Terminal (no security popup)
+
+Paste this into Terminal on a Mac with Apple silicon. Quit Sarvam Harness first if it is already open.
+
+```bash
+cd "$(mktemp -d)" &&
+curl -fLO https://github.com/saivenkat280506/Sarvam-harness/releases/latest/download/Sarvam-Harness-mac-arm64.dmg &&
+curl -fLO https://github.com/saivenkat280506/Sarvam-harness/releases/latest/download/SHA256SUMS.txt &&
+grep mac-arm64 SHA256SUMS.txt | shasum -a 256 -c &&
+hdiutil attach -nobrowse -quiet -mountpoint volume Sarvam-Harness-mac-arm64.dmg &&
+ditto "volume/Sarvam Harness.app" "/Applications/Sarvam Harness.app" &&
+hdiutil detach -quiet volume &&
+open "/Applications/Sarvam Harness.app"
+```
+
+- It downloads the installer from this repository, checks its checksum, copies the app to Applications and opens it
+- macOS shows no popup because Terminal downloads are not flagged the way browser downloads are, so **Apple's check is skipped**: the app is still unsigned, and you are trusting this repository
+
+### Or download in your browser
+
 | Computer | Installer |
 |---|---|
 | Mac with Apple silicon (M1 or later) | [Sarvam-Harness-mac-arm64.dmg](https://github.com/saivenkat280506/Sarvam-harness/releases/latest/download/Sarvam-Harness-mac-arm64.dmg) |
