@@ -1,6 +1,8 @@
 # Sarvam Harness
 
-> [!IMPORTANT NOTE TO SARVAM DEVELOPER TEAM]
+> [!IMPORTANT]
+> ### Note to the Sarvam developer team
+>
 > **An Indian harness with an Indian model, from Sarvam, for Sarvam and for India.**
 >
 > I am Saivenkat, a student. I built this with the limited resources about Sarvam that I could find online, to show that I can do real work for Sarvam and for the nation.
