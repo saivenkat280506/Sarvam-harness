@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.data/
+.DS_Store
+stress/.home/
+stress/.work/
+
+# Local reference captures, screenshots and prompt notes that contain personal details
+sarvam-new-UI/
+/screenshots/
+CODEX_PROMPTS.md
