@@ -130,6 +130,72 @@
     - id: credentials
       name: '@deepseek-ai/dsh-credentials-local'
 
+    # Hosted providers serving pi-ai's installed model catalogs. They precede the
+    # adapter row so a `providers.<route>` settings entry replaces one of them;
+    # pickers offer a route only once its key is stored.
+    - id: llm-pi-ai-openrouter
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: openrouter
+        displayName: OpenRouter
+        apiKeyEnv: OPENROUTER_API_KEY
+
+    - id: llm-pi-ai-openai
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: openai
+        displayName: OpenAI
+        apiKeyEnv: OPENAI_API_KEY
+
+    - id: llm-pi-ai-anthropic
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: anthropic
+        displayName: Anthropic
+        apiKeyEnv: ANTHROPIC_API_KEY
+
+    - id: llm-pi-ai-google
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: google
+        displayName: Google
+        apiKeyEnv: GEMINI_API_KEY
+
+    - id: llm-pi-ai-together
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: together
+        displayName: Together AI
+        apiKeyEnv: TOGETHER_API_KEY
+
+    - id: llm-pi-ai-mistral
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: mistral
+        displayName: Mistral
+        apiKeyEnv: MISTRAL_API_KEY
+
+    - id: llm-pi-ai-xai
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: xai
+        displayName: xAI
+        apiKeyEnv: XAI_API_KEY
+
+    - id: llm-pi-ai-fireworks
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: fireworks
+        displayName: Fireworks
+        apiKeyEnv: FIREWORKS_API_KEY
+
+    - id: llm-pi-ai-cerebras
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: cerebras
+        displayName: Cerebras
+        apiKeyEnv: CEREBRAS_API_KEY
+
     # The pi-ai multi-provider twin, mounted dormant: zero routes (and no extra
     # models in the picker) until a `llm-pi-ai:` settings section supplies provider
     # profiles — then those routes register live, keys resolving per request
@@ -155,6 +221,52 @@
             name: Sarvam 105B
             contextWindow: 131072
             maxTokens: 4096
+          - id: sarvam-105b-conversations
+            name: Sarvam 105B Conversations
+            contextWindow: 32000
+            maxTokens: 4096
+            reasoningEfforts: false
+          - id: glm5.3
+            name: GLM 5.3
+            contextWindow: 1048576
+            maxTokens: 4096
+          - id: glm5.3-flash
+            name: GLM 5.3 Flash
+            contextWindow: 1048576
+            maxTokens: 4096
+            input: [text, image]
+          - id: gemma4
+            name: Gemma 4
+            contextWindow: 262144
+            maxTokens: 4096
+            input: [text, image]
+          - id: deepseekv4.1-flash-1017
+            name: DeepSeek V4.1 Flash 1017
+            contextWindow: 1048576
+            maxTokens: 4096
+            input: [text, image]
+          - id: deepseekv4.1-flash-1017-interactive
+            name: DeepSeek V4.1 Flash 1017 Interactive
+            contextWindow: 1048576
+            maxTokens: 4096
+            input: [text, image]
+          - id: deepseekv4.1-flash-1214
+            name: DeepSeek V4.1 Flash 1214
+            contextWindow: 1048576
+            maxTokens: 4096
+          - id: deepseekv4-pro
+            name: DeepSeek V4 Pro (beta)
+            contextWindow: 1000000
+            maxTokens: 4096
+          - id: kimi-k3.1-pro
+            name: Kimi K3.1 Pro (beta)
+            contextWindow: 1048576
+            maxTokens: 4096
+            input: [text, image]
+          - id: qwen38-27b
+            name: Qwen 3.8 27B
+            contextWindow: 262144
+            maxTokens: 4096
 
     # Groq-hosted open models for comparison and fast helper agents; Settings stores GROQ_API_KEY.
     - id: llm-pi-ai-groq
@@ -163,16 +275,6 @@
         provider: groq
         displayName: Groq
         apiKeyEnv: GROQ_API_KEY
-        models:
-          - id: openai/gpt-oss-120b
-            name: GPT OSS 120B
-            contextWindow: 131072
-          - id: openai/gpt-oss-20b
-            name: GPT OSS 20B
-            contextWindow: 131072
-          - id: qwen/qwen3.8-27b
-            name: Qwen 3.8 27B
-            contextWindow: 131072
 
     - id: session-persistence-jsonl
       name: '@deepseek-ai/dsh-session-persistence-jsonl'

@@ -6,6 +6,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-workspace-changes/types'
+import { registerFileBytes } from './file-bytes.ts'
 import { registerPresentOpen } from './present-open.ts'
 
 /** Services required for change summaries and authenticated native opens. */
@@ -17,4 +18,5 @@ export const inject = ['connection', 'sessionQuery', 'sessionController', 'works
  */
 export function apply(ctx: Context): void {
   registerPresentOpen(ctx)
+  registerFileBytes(ctx)
 }

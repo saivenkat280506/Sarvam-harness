@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { call, useLoad, useSource, type AttachedDocument, type Harness, type Pending } from './harness.ts'
-import { buildTranscript, parseArgs, type Row } from './transcript.ts'
+import { buildTranscript, toolSummary, type Row } from './transcript.ts'
+import { SessionImages, Thumbnails } from './image-view.tsx'
+import { openFile } from './viewer-store.ts'
 import { Icon } from './icons.tsx'
 import { Markdown, useAction } from './ui.tsx'
 import { Dropdown, languages, type Option } from './dropdown.tsx'
@@ -8,7 +10,7 @@ import { latestSession, presetName, presetTone } from './pages.tsx'
 import { MissingFolder, useFolderPicker, useMissingFolder } from './folder-picker.tsx'
 import { appCommandOf, appCommands, applySuggestion, defaultPick, withoutMention, mentionMatches, mentionQuery, slashMatches, slashQuery, type PanelTab, type Suggestion } from './composer-menu.ts'
 import { PLATFORM, titleOf } from './manage.tsx'
-import { Flower, FlowerSpinner } from './marks.tsx'
+import { Flower, FlowerSpinner, SarvamMark } from './marks.tsx'
 import { parseDocument, transcribe, useRecorder } from './studio.tsx'
 import { playWav, stopSpeaking, transcribeFile, useVoiceSettings } from './voice.ts'
 import { VoiceMode } from './voice-mode.tsx'
@@ -17,32 +19,6 @@ import { track } from './usage.ts'
 import { BILLING_URL, compactNumber, outOfCredits, spend } from './account.ts'
 
 interface Image { mediaType: string; data: string; name: string }
-
-const KINDS: Array<[RegExp, string, string, string]> = [
-  [/bash|shell|pwsh|command|terminal|exec/i, 'terminal', 'Ran', 'Running'],
-  [/web_?search/i, 'globe', 'Searched the web for', 'Searching the web for'],
-  [/web_?fetch|browser|fetch/i, 'globe', 'Opened', 'Opening'],
-  [/search|grep|glob|find/i, 'search', 'Searched', 'Searching'],
-  [/write|edit|patch|replace|create_file/i, 'edit', 'Edited', 'Editing'],
-  [/read|view|list|^ls$/i, 'file', 'Read', 'Reading'],
-  [/todo|plan/i, 'check', 'Updated the plan', 'Updating the plan'],
-  [/ask_user/i, 'chat', 'Asked you', 'Asking you'],
-  [/skill/i, 'skill', 'Used skill', 'Using skill'],
-  [/agent|subagent|task/i, 'agent', 'Delegated', 'Delegating'],
-]
-
-function toolSummary(row: Extract<Row, { kind: 'tool' }>) {
-  const args = parseArgs(row.args)
-  const subject = args.command ?? args.path ?? args.file_path ?? args.filePath ?? args.pattern ?? args.query ?? args.url ?? args.name ?? args.description ?? ''
-  const match = KINDS.find(([pattern]) => pattern.test(row.name))
-  return {
-    args,
-    icon: match?.[1] ?? 'tool',
-    verb: match ? (row.running ? match[3] : match[2]) : row.name.replace(/_/g, ' '),
-    subject: typeof subject === 'string' ? subject.split('\n')[0] : '',
-    command: match?.[1] === 'terminal' && typeof args.command === 'string' ? args.command : '',
-  }
-}
 
 /** Line-level diff of one hunk, small enough to compute in the page. */
 function diffLines(before: string | null, after: string) {
@@ -68,7 +44,7 @@ function Diffs({ diffs }: { diffs: { path: string; oldText: string | null; newTe
     <div className="diffs">
       {diffs.map((diff, index) => (
         <div key={index} className="diff">
-          <div className="diff-path">{diff.path}</div>
+          <button type="button" className="diff-path file-link" title="Open file" onClick={() => openFile(diff.path)}>{diff.path}</button>
           <pre>{diffLines(diff.oldText, diff.newText).map((line, n) => <span key={n} className={`line op${line.op === '+' ? 'add' : line.op === '-' ? 'del' : ''}`}>{line.op} {line.text || ' '}</span>)}</pre>
         </div>
       ))}
@@ -88,15 +64,19 @@ function ToolCard({ row }: { row: Extract<Row, { kind: 'tool' }> }) {
   const [open, setOpen] = useState(false)
   return (
     <div className={`tool${row.failed ? ' failed' : ''}${row.running ? ' running' : ''}`}>
-      <button type="button" className="tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="tool-icon"><Icon name={summary.icon} size={14} /></span>
-        <span className="tool-verb">{summary.verb}</span>
-        {summary.subject && <code>{summary.subject}</code>}
-        <span className="grow" />
-        {counts && <span className="counts"><b className="add">+{counts.add}</b> <b className="del">−{counts.del}</b></span>}
-        {row.running ? <FlowerSpinner size={13} /> : row.failed ? <span className="tool-failed">Failed</span> : null}
-        <span className="chev"><Icon name="chevron" size={13} /></span>
-      </button>
+      <div className="file-row">
+        <button type="button" className="tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span className="tool-icon"><Icon name={summary.icon} size={14} /></span>
+          <span className="tool-verb">{summary.verb}</span>
+          {summary.subject && <code>{summary.subject}</code>}
+          <span className="grow" />
+          {counts && <span className="counts"><b className="add">+{counts.add}</b> <b className="del">−{counts.del}</b></span>}
+          {row.running ? <FlowerSpinner size={13} /> : row.failed ? <span className="tool-failed">Failed</span> : null}
+          <span className="chev"><Icon name="chevron" size={13} /></span>
+        </button>
+        {summary.file && <button type="button" className="icon-button" aria-label={`Open ${summary.file}`} title="Open file" onClick={() => openFile(summary.file!)}><Icon name="file" size={14} /></button>}
+      </div>
+      {row.images && <Thumbnails images={row.images} />}
       {open && (
         <div className="tool-body">
           {diffs ? <Diffs diffs={diffs} />
@@ -193,13 +173,13 @@ function AssistantMessage({ row }: { row: Extract<Row, { kind: 'assistant' }> })
 function Message({ row, onResend }: { row: Row; onResend?(text: string): void }) {
   if (row.kind === 'user') return (
     <div className="user-turn">
-      <div className="user-message">{row.text}{row.images > 0 && <small>{row.images} image{row.images > 1 ? 's' : ''} attached</small>}{row.documents.map(name => <small key={name} className="doc-note"><Icon name="file" size={12} /> {name}</small>)}</div>
+      <div className="user-message">{row.text}{row.images.length > 0 && <Thumbnails images={row.images} />}{row.documents.map(name => <small key={name} className="doc-note"><Icon name="file" size={12} /> {name}</small>)}</div>
       {row.text && <UserActions text={row.text} onResend={onResend && (() => onResend(row.text))} />}
     </div>
   )
   if (row.kind === 'tool') return <ToolCard row={row} />
   if (row.kind === 'notice') return <p className={`notice ${row.tone === 'error' ? 'error' : ''}`}>{row.text}</p>
-  if (row.kind === 'context') return null
+  if (row.kind === 'context') return row.images.length > 0 ? <Thumbnails images={row.images} /> : null
   return <AssistantMessage row={row} />
 }
 
@@ -429,8 +409,8 @@ export function Composer({ running, onSend, onStop, controls, tray, autoFocus, i
       <div className="composer-bar">
         <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,application/pdf,audio/*,video/*" multiple hidden onChange={(event) => { void attach(event.target.files); event.target.value = '' }} />
         <button type="button" className="icon-button" aria-label="Attach images, documents or recordings" title="Attach images, PDFs, Word files, or audio and video to transcribe" onClick={() => file.current?.click()}><Icon name="clip" /></button>
-        {controls}
-        <span className="grow" />
+        {/* Controls bring their own spacer, between the left and right groups. */}
+        {controls ?? <span className="grow" />}
         <button type="button" className={`icon-button${dictation.state === 'recording' ? ' recording' : ''}`} aria-label={dictation.state === 'recording' ? 'Stop dictation' : 'Dictate with Sarvam'} title={dictation.state === 'recording' ? 'Stop and transcribe' : 'Dictate'}
           disabled={dictation.state === 'starting' || action.busy} onClick={() => dictation.state === 'recording' ? dictation.stop() : void dictation.start()}><Icon name="mic" /></button>
         {running && onStop && <button type="button" className="send stop" aria-label="Stop" onClick={onStop}><Icon name="stop" size={14} /></button>}
@@ -568,7 +548,8 @@ function ContextMeter({ session, sarvam, onCompact, busy, onPanel }: {
   )
 }
 
-function Controls({ harness, sessionId, session, onPanel }: {
+function Controls({ harness, sessionId, session, onPanel, voice }: {
+  voice: ReactNode
   harness: Harness
   sessionId: string
   session: any
@@ -589,27 +570,20 @@ function Controls({ harness, sessionId, session, onPanel }: {
   return (
     <>
       {permissions.data && (
-        <Dropdown label="Mode" icon={<Icon name={planning ? 'check' : 'tool'} size={13} />} value={planning ? PLAN : preset} disabled={action.busy || plan?.pending === true}
-          options={[
-            { value: PLAN, label: 'Plan first', hint: 'Researches and proposes a plan; changes nothing until you approve it.' },
-            ...permissions.data.options.map((option: any) =>
-              ({
-                value: option.value, label: PERMISSION_NAMES[option.value] ?? option.name,
-                hint: option.description ?? PERMISSION_HINTS[option.value],
-              })),
-          ]}
+        <Dropdown className="mode-picker" label="Mode" icon={<Icon name={planning ? 'check' : 'tool'} size={13} />} value={planning ? PLAN : preset} disabled={action.busy || plan?.pending === true}
+          options={modeOptions(permissions.data)}
           onChange={(next) => {
             if (next === PLAN) { if (!planning) void action.run(() => command('/plan')); return }
-            // Full access removes the sandbox and approval prompts, so it is never one stray click away.
-            if (next === 'danger-full-access' && !window.confirm('Give the agent full access to this computer, without asking first?')) return
+            if (!confirmMode(next)) return
             void action.run(async () => {
               if (planning) await command('/plan off')
               if (next !== preset) await call(harness.remote.permissionPresets.set({ sessionId, preset: next }))
             })
           }} />
       )}
+      <span className="grow" />
       {models.data && (
-        <Dropdown label="Model" icon={<Icon name="sparkle" size={13} />} value={value} disabled={action.busy} options={modelOptions(models.data.groups)}
+        <Dropdown className="model-picker" onOpen={() => void models.reload()} label="Model" icon={<Icon name="sparkle" size={13} />} value={value} disabled={action.busy} options={modelOptions(models.data.groups)}
           placeholder={current ? `${current.model} (unavailable)` : 'Choose a model'}
           onChange={(next) => {
             const [provider, name] = next.split('\n')
@@ -617,10 +591,55 @@ function Controls({ harness, sessionId, session, onPanel }: {
           }} />
       )}
       <ContextMeter session={session} onPanel={onPanel} sarvam={/sarvam/i.test(`${current?.provider ?? ''} ${current?.model ?? ''}`)} busy={action.busy} onCompact={() => void action.run(() => command('/compact'))} />
-      {action.error && <span className="status error">{action.error}</span>}
+      {voice}
+      {action.error && <span className="status error" role="alert" title={action.error}>{action.error}</span>}
     </>
   )
 }
+
+interface Choice { model?: string; mode?: string }
+
+/** The same mode, model and voice controls for a chat that does not exist yet; the choices apply when it is created. */
+function NewChatControls({ harness, choice, onChoice, disabled, onVoice }: {
+  harness: Harness
+  choice: Choice
+  onChoice(next: Choice): void
+  disabled: boolean
+  onVoice(): void
+}) {
+  const models = useLoad<any>(() => call(harness.remote.session.modelCatalog()), [harness])
+  const permissions = useLoad<any>(() => call(harness.remote.permissionPresets.catalog()), [harness])
+  const fallback = models.data?.default
+  const mode: string | undefined = choice.mode ?? permissions.data?.defaultPreset
+  return (
+    <>
+      {permissions.data && (
+        <Dropdown className="mode-picker" label="Mode" icon={<Icon name={mode === PLAN ? 'check' : 'tool'} size={13} />} value={mode ?? ''}
+          options={modeOptions(permissions.data)}
+          onChange={(next) => { if (confirmMode(next)) onChoice({ ...choice, mode: next }) }} />
+      )}
+      <span className="grow" />
+      {models.data && (
+        <Dropdown className="model-picker" onOpen={() => void models.reload()} label="Model" icon={<Icon name="sparkle" size={13} />}
+          value={choice.model ?? (fallback ? `${fallback.provider}\n${fallback.model}` : '')} options={modelOptions(models.data.groups)}
+          placeholder={fallback ? `${fallback.model} (unavailable)` : 'Choose a model'}
+          onChange={model => onChoice({ ...choice, model })} />
+      )}
+      <button type="button" className="voice-toggle" aria-label="Voice" title="Talk to the agent hands-free with Sarvam" disabled={disabled} onClick={onVoice}><Icon name="wave" size={14} /><span>Voice</span></button>
+    </>
+  )
+}
+
+const modeOptions = (catalog: any): Option[] => [
+  { value: PLAN, label: 'Plan first', hint: 'Researches and proposes a plan; changes nothing until you approve it.' },
+  ...catalog.options.map((option: any) => ({
+    value: option.value, label: PERMISSION_NAMES[option.value] ?? option.name,
+    hint: option.description ?? PERMISSION_HINTS[option.value],
+  })),
+]
+
+/** Full access removes the sandbox and approval prompts, so it is never one stray click away. */
+const confirmMode = (next: string) => next !== 'danger-full-access' || window.confirm('Give the agent full access to this computer, without asking first?')
 
 const Placeholder = ({ text, error }: { text: string; error?: boolean }) =>
   <div className="page"><div className="page-body"><p className={`status ${error ? 'error' : ''}`}>{text}</p></div></div>
@@ -666,12 +685,13 @@ function Conversation({ harness, sessionId, binding, onPanel }: {
   const noCredits = outOfCredits(snapshot.promptError?.error.message) || outOfCredits(snapshot.lastAgentError ?? undefined)
   const resend = (text: string) => void action.run(() => harness.send(sessionId, text, [], 'queue'))
   const list: any[] = Array.isArray(todos) ? todos : todos?.todos ?? []
-  const [voiceOn, setVoiceOn] = useState(false)
+  const [voiceOn, setVoiceOn] = useState(() => harness.takeVoice(sessionId))
   const lastReply = useMemo(() => [...rows].reverse().find((row): row is Extract<Row, { kind: 'assistant' }> => row.kind === 'assistant' && !row.live)?.text, [rows])
   const latestChangeSeq = useMemo(() => [...events.entries].reverse().find((entry: any) => entry.event.type === 'workspace/changes')?.event.seq as number | undefined, [events])
   const latestSeq = events.entries.at(-1)?.event.seq as number | undefined
   const lastIsAssistant = rows.at(-1)?.kind === 'assistant'
   return (
+    <SessionImages.Provider value={{ harness, sessionId }}>
     <div className="chat">
       <div className="transcript" ref={scroller} onScroll={(event) => {
         const node = event.currentTarget
@@ -697,12 +717,11 @@ function Conversation({ harness, sessionId, binding, onPanel }: {
         {missing && <MissingFolder path={folder!}><a className="button" href="#/">Start a new chat</a></MissingFolder>}
         <Composer suggestions={suggestions} plugins={plugins} findFiles={sessionMenu.findFiles} running={snapshot.running} onSend={(text, images, documents) => harness.send(sessionId, text, images, snapshot.running ? 'steer' : 'queue', documents)}
           onStop={() => void action.run(() => call(binding.session.cancel()))}
-          controls={<>
-            <button type="button" className={`voice-toggle${voiceOn ? ' on' : ''}`} aria-pressed={voiceOn} title="Talk to the agent hands-free with Sarvam" onClick={() => setVoiceOn(!voiceOn)}><Icon name="wave" size={14} /> Voice</button>
-            <Controls harness={harness} sessionId={sessionId} session={binding.session} onPanel={onPanel} />
-          </>} />
+          controls={<Controls harness={harness} sessionId={sessionId} session={binding.session} onPanel={onPanel}
+            voice={<button type="button" className={`voice-toggle${voiceOn ? ' on' : ''}`} aria-label="Voice" aria-pressed={voiceOn} title="Talk to the agent hands-free with Sarvam" onClick={() => setVoiceOn(!voiceOn)}><Icon name="wave" size={14} /><span>Voice</span></button>} />} />
       </div>
     </div>
+    </SessionImages.Provider>
   )
 }
 
@@ -744,9 +763,27 @@ export function Home({ harness, onOpen, heading = 'Tell me what you need.', star
       void action.run(async () => { await harness.workspaces.delete(chosen.workspaceId); setWorkspaceId('') })
     }
   }
-  const start = async (text: string, images: Image[], documents: AttachedDocument[] = []) => {
+  const [choice, setChoice] = useState<Choice>({})
+  const create = async () => {
     const id = await harness.sessions.create({ ...(chosen ? { workspaceId: chosen.workspaceId } : {}),
       ...(agent ? { agentPreset: agent } : {}) })
+    if (choice.model) {
+      const [provider, model] = choice.model.split('\n')
+      await call(harness.remote.session.selectModel({ sessionId: id, provider: provider!, model: model! }))
+    }
+    if (choice.mode === PLAN) {
+      const { session } = await harness.open(id).ready
+      await call(session.command('/plan'))
+    } else if (choice.mode) await call(harness.remote.permissionPresets.set({ sessionId: id, preset: choice.mode }))
+    return id
+  }
+  const startVoice = () => void action.run(async () => {
+    const id = await create()
+    harness.startVoice(id)
+    onOpen(id)
+  })
+  const start = async (text: string, images: Image[], documents: AttachedDocument[] = []) => {
+    const id = await create()
     await harness.send(id, text, images, 'queue', documents)
     onOpen(id)
   }
@@ -770,6 +807,7 @@ export function Home({ harness, onOpen, heading = 'Tell me what you need.', star
   )
   return (
     <div className="home">
+      <SarvamMark size={48} />
       <h1>{heading}</h1>
       <div className="column">
         {picker.view}
@@ -778,7 +816,8 @@ export function Home({ harness, onOpen, heading = 'Tell me what you need.', star
           <button type="button" className="button" disabled={action.busy} onClick={remove}>Remove from list</button>
         </MissingFolder>}
         {action.error && <p className="status error">{action.error}</p>}
-        <Composer autoFocus initial={draft} onSend={start} tray={tray} blocked={blocked} suggestions={suggestions} plugins={plugins} findFiles={sessionMenu.findFiles} fileHint="Files can be mentioned once the chat has started" />
+        <Composer autoFocus initial={draft} onSend={start} tray={tray} blocked={blocked} suggestions={suggestions} plugins={plugins} findFiles={sessionMenu.findFiles} fileHint="Files can be mentioned once the chat has started"
+          controls={<NewChatControls harness={harness} choice={choice} onChoice={setChoice} disabled={action.busy || blocked} onVoice={startVoice} />} />
         <div className="starters">
           {starters.map(([title, prompt, icon]) => (
             <button key={title} className="card starter" disabled={action.busy || blocked} onClick={() => void action.run(() => start(prompt, []))}>

@@ -41,6 +41,13 @@ const paths: Record<string, string> = {
   copy: 'M8 8h11v12H8zM5 16V4h11',
   check: 'm5 12 5 5 9-10',
   filter: 'M4 5h16l-6 7v6l-4 2v-8L4 5Z',
+  browser: 'M3 5h18v14H3zM3 9h18M6 7h.01M9 7h.01',
+  back: 'M19 12H5M11 6l-6 6 6 6',
+  forward: 'M5 12h14M13 6l6 6-6 6',
+  reload: 'M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5',
+  external: 'M14 5h5v5M19 5l-8 8M11 5H5v14h14v-6',
+  expand: 'M14 4h6v6M20 4l-6 6M10 20H4v-6M4 20l6-6',
+  shrink: 'M20 10h-6V4M14 10l6-6M4 14h6v6M10 14l-6 6',
 }
 
 export function Icon({ name, size = 16 }: { name: string; size?: number }) {

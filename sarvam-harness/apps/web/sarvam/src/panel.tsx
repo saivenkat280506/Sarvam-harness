@@ -1,5 +1,5 @@
 /** Right-hand work panel: the Session's changes, a live terminal, its files, its context and computer access. */
-import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type PointerEvent } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
@@ -9,6 +9,10 @@ import { Status } from './ui.tsx'
 import { FileTree } from './file-tree.tsx'
 import { ContextPane } from './context-panel.tsx'
 import { ComputerPane } from './computer-access.tsx'
+import { ActivityPane } from './activity.tsx'
+import { FileViewer } from './file-viewer.tsx'
+import { BrowserPane } from './browser-pane.tsx'
+import { closeFile, inFolder, openFile } from './viewer-store.ts'
 import './panel.css'
 
 /** The terminal view reports these issues as codes. */
@@ -95,7 +99,7 @@ function TerminalPane({ harness, sessionId }: { harness: Harness; sessionId: str
 
 /** A file the agent changed in one turn, as the Host's workspace-changes recorder lists it. */
 interface ChangedFile { path: string; display: string; added: number; deleted: number; binary?: true; oversized?: true }
-interface ChangeSummary { turn: number; files: ChangedFile[]; total: number; added: number; deleted: number }
+interface ChangeSummary { turn: number; cwd: string; files: ChangedFile[]; total: number; added: number; deleted: number }
 const isBuildFile = (path: string) => /(^|\/)(__pycache__|node_modules|\.git|dist|build)\//.test(path) || path.endsWith('.pyc')
 
 async function getJson<T>(route: string, query: Record<string, string>): Promise<T> {
@@ -150,6 +154,18 @@ function ChangesPane({ harness, sessionId }: { harness: Harness; sessionId: stri
   const files = summary.data?.files.map((file, index) => ({ file, index })) ?? []
   const sourceFiles = files.filter(({ file }) => !isBuildFile(file.path))
   const buildFiles = files.filter(({ file }) => isBuildFile(file.path))
+  const changed = (file: ChangedFile, index: number) => (
+    <div key={file.path} className="changed-file">
+      <div className="file-row">
+        <button className="entry" aria-expanded={open.has(index)} onClick={() => toggle(index)}>
+          <Icon name="chevron" size={12} /><code>{file.display}</code><span className="grow" />
+          {file.binary ? <small>binary</small> : file.oversized ? <small>large</small> : <><b className="plus">+{file.added}</b><b className="minus">−{file.deleted}</b></>}
+        </button>
+        <button type="button" className="icon-button" aria-label={`Open ${file.display}`} title="Open file" onClick={() => openFile(inFolder(summary.data!.cwd, file.path))}><Icon name="file" size={14} /></button>
+      </div>
+      {open.has(index) && seq !== undefined && <FileDiff sessionId={sessionId} seq={seq} index={index} file={file} />}
+    </div>
+  )
   if (turns.length === 0) return <div className="changes"><p className="status">No file changes yet. When the agent edits files, each turn's changes appear here for review.</p></div>
   return (
     <div className="changes">
@@ -162,28 +178,12 @@ function ChangesPane({ harness, sessionId }: { harness: Harness; sessionId: stri
         {summary.data && <button className="button" onClick={() => setOpen(open.size === summary.data!.files.length ? new Set() : new Set(summary.data!.files.map((_, index) => index)))}>{open.size === summary.data.files.length ? 'Collapse all' : 'Expand all'}</button>}
       </div>
       <Status loading={summary.loading} error={summary.error} />
-      {sourceFiles.map(({ file, index }) => (
-        <div key={file.path} className="changed-file">
-          <button className="entry" aria-expanded={open.has(index)} onClick={() => toggle(index)}>
-            <Icon name="chevron" size={12} /><code>{file.display}</code><span className="grow" />
-            {file.binary ? <small>binary</small> : file.oversized ? <small>large</small> : <><b className="plus">+{file.added}</b><b className="minus">−{file.deleted}</b></>}
-          </button>
-          {open.has(index) && seq !== undefined && <FileDiff sessionId={sessionId} seq={seq} index={index} file={file} />}
-        </div>
-      ))}
+      {sourceFiles.map(({ file, index }) => changed(file, index))}
       {buildFiles.length > 0 && <div className="changed-file">
         <button className="entry" aria-expanded={buildFilesOpen} onClick={() => setBuildFilesOpen(value => !value)}>
           <Icon name="chevron" size={12} /><code>Build files ({buildFiles.length})</code><span className="grow" />
         </button>
-        {buildFilesOpen && buildFiles.map(({ file, index }) => (
-          <div key={file.path} className="changed-file">
-            <button className="entry" aria-expanded={open.has(index)} onClick={() => toggle(index)}>
-              <Icon name="chevron" size={12} /><code>{file.display}</code><span className="grow" />
-              {file.binary ? <small>binary</small> : file.oversized ? <small>large</small> : <><b className="plus">+{file.added}</b><b className="minus">−{file.deleted}</b></>}
-            </button>
-            {open.has(index) && seq !== undefined && <FileDiff sessionId={sessionId} seq={seq} index={index} file={file} />}
-          </div>
-        ))}
+        {buildFilesOpen && buildFiles.map(({ file, index }) => changed(file, index))}
       </div>}
       {summary.data && summary.data.total > summary.data.files.length && <p className="status">{summary.data.total - summary.data.files.length} more files not listed.</p>}
     </div>
@@ -195,33 +195,108 @@ function FilesPane({ harness, sessionId }: { harness: Harness; sessionId: string
   return <FileTree harness={harness} sessionId={sessionId} changeKey={turns[0]?.seq} />
 }
 
-export type PanelTab = 'changes' | 'terminal' | 'files' | 'context' | 'computer'
+export type PanelTab = 'activity' | 'changes' | 'terminal' | 'files' | 'browser' | 'context' | 'computer'
 
 /** Each tab's id, label and icon, shared with the top bar. */
-export const TABS: readonly (readonly [PanelTab, string, string])[] = [['changes', 'Changes', 'edit'], ['terminal', 'Terminal', 'terminal'], ['files', 'Files', 'folder'], ['context', 'Context', 'book'], ['computer', 'Computer access', 'globe']]
+export const TABS: readonly (readonly [PanelTab, string, string])[] = [['activity', 'Activity', 'clock'], ['changes', 'Changes', 'edit'], ['terminal', 'Terminal', 'terminal'], ['files', 'Files', 'folder'], ['browser', 'Browser', 'browser'], ['context', 'Context', 'book'], ['computer', 'Computer access', 'globe']]
 
-const PANES: Record<PanelTab, ComponentType<{ harness: Harness; sessionId: string }>> = {
-  changes: ChangesPane, terminal: TerminalPane, files: FilesPane, context: ContextPane, computer: ComputerPane,
+// The browser is not listed: it stays mounted once opened, so its page survives tab switches.
+const PANES: Record<Exclude<PanelTab, 'browser'>, ComponentType<{ harness: Harness; sessionId: string }>> = {
+  activity: ActivityPane, changes: ChangesPane, terminal: TerminalPane, files: FilesPane, context: ContextPane, computer: ComputerPane,
 }
 
-export function Panel({ harness, sessionId, tab, onTab, onClose }: {
+const MIN_WIDTH = 320
+const WIDTH_KEY = 'sarvam-panel-width'
+
+/** The panel's dragged width (undefined keeps the stylesheet default) and the limits the window allows. */
+function useResize() {
+  const panel = useRef<HTMLElement>(null)
+  const [width, setWidth] = useState<number | undefined>(() => {
+    try { return Number(localStorage.getItem(WIDTH_KEY)) || undefined } catch { return undefined }
+  })
+  const [size, setSize] = useState({ now: MIN_WIDTH, max: MIN_WIDTH })
+  const [resizing, setResizing] = useState(false)
+  // The chat keeps at least as much room as the narrowest panel.
+  const limit = () => Math.max(MIN_WIDTH, (panel.current?.parentElement?.clientWidth ?? 0) - MIN_WIDTH)
+  useEffect(() => {
+    const measure = () => setSize({ now: panel.current!.offsetWidth, max: limit() })
+    const observer = new ResizeObserver(measure)
+    observer.observe(panel.current!)
+    observer.observe(panel.current!.parentElement!)
+    measure()
+    return () => observer.disconnect()
+  }, [])
+  const resize = (next: number | undefined) => {
+    const value = next === undefined ? undefined : Math.round(Math.min(limit(), Math.max(MIN_WIDTH, next)))
+    setWidth(value)
+    try {
+      if (value === undefined) localStorage.removeItem(WIDTH_KEY)
+      else localStorage.setItem(WIDTH_KEY, String(value))
+    } catch { /* private window */ }
+  }
+  const handle = {
+    onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return
+      event.preventDefault()
+      event.currentTarget.setPointerCapture(event.pointerId)
+      setResizing(true)
+    },
+    onPointerMove: (event: PointerEvent) => { if (resizing) resize(panel.current!.getBoundingClientRect().right - event.clientX) },
+    onLostPointerCapture: () => setResizing(false),
+    onDoubleClick: () => resize(undefined),
+    onKeyDown: (event: KeyboardEvent) => {
+      const step = event.shiftKey ? 80 : 20
+      const now = panel.current!.offsetWidth
+      const next = event.key === 'ArrowLeft' ? now + step : event.key === 'ArrowRight' ? now - step
+        : event.key === 'Home' ? MIN_WIDTH : event.key === 'End' ? limit() : undefined
+      if (next === undefined) return
+      event.preventDefault()
+      resize(next)
+    },
+  }
+  return { panel, width, size, resizing, handle }
+}
+
+export function Panel({ harness, sessionId, tab, file, onTab, onClose }: {
   harness: Harness
   sessionId: string
-  tab: PanelTab
+  tab: PanelTab | undefined
+  /** The file the viewer shows over the current tab. */
+  file: string | undefined
   onTab(tab: PanelTab): void
   onClose(): void
 }) {
-  const Pane = PANES[tab]
+  const Pane = tab && tab !== 'browser' ? PANES[tab] : undefined
+  const [browsed, setBrowsed] = useState(tab === 'browser')
+  if (tab === 'browser' && !browsed) setBrowsed(true)
+  const { panel, width, size, resizing, handle } = useResize()
+  const [expanded, setExpanded] = useState(false)
+  useEffect(() => {
+    if (!expanded) return
+    const restore = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      const target = event.target as Element
+      // Escape belongs to the terminal (editors use it), and to anything focused outside the panel.
+      if (target.closest('.terminal-host') || (target !== document.body && !panel.current?.contains(target))) return
+      setExpanded(false)
+    }
+    window.addEventListener('keydown', restore)
+    return () => window.removeEventListener('keydown', restore)
+  }, [expanded])
   return (
-    <aside className="panel" aria-label="Work panel">
+    <aside ref={panel} className={`panel${expanded ? ' expanded' : ''}${resizing ? ' resizing' : ''}`} aria-label="Work panel" style={width === undefined ? undefined : { ['--panel-width' as string]: `${width}px` }}>
+      <div className="panel-resizer" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Resize work panel" aria-valuemin={MIN_WIDTH} aria-valuemax={size.max} aria-valuenow={size.now} {...handle} />
       <div className="tabs">
         <div className="tab-scroll" role="tablist">
-          {TABS.map(([name, label, icon]) => <button key={name} role="tab" aria-selected={tab === name} aria-label={label} title={label} onClick={() => onTab(name)}><Icon name={icon} /> <span className="tab-label">{label}</span></button>)}
+          {TABS.map(([name, label, icon]) => <button key={name} role="tab" aria-selected={!file && tab === name} aria-label={label} title={label} onClick={() => { closeFile(); onTab(name) }}><Icon name={icon} /> <span className="tab-label">{label}</span></button>)}
         </div>
         <span className="grow" />
+        <button className="icon-button panel-expand" aria-label={expanded ? 'Restore panel' : 'Expand panel'} title={expanded ? 'Restore panel (Esc)' : 'Expand panel'} aria-pressed={expanded} onClick={() => setExpanded(!expanded)}><Icon name={expanded ? 'shrink' : 'expand'} /></button>
         <button className="icon-button" aria-label="Close panel" onClick={onClose}><Icon name="close" /></button>
       </div>
-      <Pane key={`${tab}-${sessionId}`} harness={harness} sessionId={sessionId} />
+      {file && <FileViewer key={file} harness={harness} sessionId={sessionId} path={file} />}
+      {Pane && <div className="pane-keep" hidden={file !== undefined}><Pane key={`${tab}-${sessionId}`} harness={harness} sessionId={sessionId} /></div>}
+      {browsed && <div className="browser-keep" data-hidden={file !== undefined || tab !== 'browser'}><BrowserPane key={sessionId} harness={harness} sessionId={sessionId} /></div>}
     </aside>
   )
 }

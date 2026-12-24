@@ -57,6 +57,7 @@ export function installDesktopShortcuts(
     window.webContents.send(DESKTOP_IPC.shortcutsInput, { kind: 'menu', commandId: 'page.close', revision })
   }
   let keys = new Set<string>()
+  let ownsClose = false
   const publish = (snapshot: ShortcutConfigSnapshot): void => {
     const wasCloseEnabled = revision !== undefined
     const wasSettingsEnabled = settingsEnabled
@@ -64,6 +65,8 @@ export function installDesktopShortcuts(
     const previousSettings = menuAccelerator(settingsBinding)
     revision = definitions.length === 0 || snapshot.status === 'loading' ? undefined : snapshot.revision
     settingsEnabled = revision !== undefined && definitions.some(entry => entry.id === 'settings.open')
+    const previousOwnsClose = ownsClose
+    ownsClose = revision !== undefined && definitions.some(entry => entry.id === 'page.close')
     const rows = snapshot.status === 'loading' ? [] : effectiveShortcuts(definitions, snapshot.document, 'desktop', platform)
     keys = new Set(rows.flatMap(row => row.binding !== null && row.issue === null && row.conflicts.length === 0
       ? [bindingKey(row.binding)] : []))
@@ -75,6 +78,7 @@ export function installDesktopShortcuts(
     settingsBinding = activeBinding('settings.open')
     if (wasCloseEnabled !== (revision !== undefined)
       || wasSettingsEnabled !== settingsEnabled
+      || previousOwnsClose !== ownsClose
       || previousClose !== menuAccelerator(closeBinding)
       || previousSettings !== menuAccelerator(settingsBinding)) updateMenu()
     const window = getWindow()
@@ -261,6 +265,11 @@ export function installDesktopShortcuts(
       }
     },
     fileMenu: (labels) => {
+      // A page that registers no close command leaves closing to the native window, so Command-W
+      // also works while loading, in the welcome window, and for interfaces without their own pages.
+      if (!ownsClose) {
+        return { label: labels.fileMenu, submenu: [{ id: 'dsh-window-close', label: labels.closePage, role: 'close' }] }
+      }
       const accelerator = menuAccelerator(closeBinding)
       return { label: labels.fileMenu, submenu: [{
         id: 'dsh-page-close', label: labels.closePage, enabled: revision !== undefined,

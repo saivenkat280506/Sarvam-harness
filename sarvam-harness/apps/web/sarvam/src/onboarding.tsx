@@ -1,9 +1,9 @@
-/** First-run key setup, shown while neither provider key is configured. */
+/** First-run key setup, shown while no provider key is configured. */
 import { useEffect, useRef, useState } from 'react'
 import { call, useLoad, type Harness } from './harness.ts'
 import { Status, useAction } from './ui.tsx'
+import { listRoutes, profileOf } from './providers.tsx'
 
-const KEYS = ['SARVAM_API_KEY', 'GROQ_API_KEY']
 const SKIPPED = 'sarvam-onboarding-skipped'
 function skippedBefore() { try { return sessionStorage.getItem(SKIPPED) !== null } catch { return false } }
 function rememberSkip() { try { sessionStorage.setItem(SKIPPED, '1') } catch { /* private window */ } }
@@ -13,8 +13,11 @@ export function Onboarding({ harness }: { harness: Harness }) {
   const [closed, setClosed] = useState(skippedBefore)
   const needed = useLoad<boolean>(async () => {
     if (closed) return false
-    const info = await call<any>(harness.remote.credentials.describe(KEYS))
-    return KEYS.every(key => info[key]?.configured === false)
+    const [{ routes }, settings] = await Promise.all([listRoutes(harness), call<any>(harness.remote.settings.describe())])
+    const keys = [...new Set(routes.flatMap((route: any) => profileOf(settings.namespaces, route)?.apiKeyEnv ?? []))] as string[]
+    // credentials.describe accepts at most 64 references per request.
+    const info = await call<any>(harness.remote.credentials.describe(keys.slice(0, 64)))
+    return keys.every(key => info[key]?.configured === false)
   }, [harness])
   if (closed || !needed.data) return null
   return <KeyDialog harness={harness} onSkip={() => { rememberSkip(); setClosed(true) }} onDone={() => setClosed(true)} />

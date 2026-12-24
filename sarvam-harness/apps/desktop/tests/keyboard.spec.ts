@@ -363,6 +363,16 @@ it.each([
   expect(menu[0]?.accelerator).toBe(accelerator)
 })
 
+it('leaves closing to the native window until a page registers its own close command', async () => {
+  const f = await fixture()
+  const closeItem = () => (f.keyboard.fileMenu({ fileMenu: 'File', closePage: 'Close' }).submenu as Electron.MenuItemConstructorOptions[])[0]!
+  expect(closeItem()).toMatchObject({ role: 'close' })
+  await f.call(DESKTOP_IPC.shortcutsGet, [{ id: 'settings.open', defaults: desktopDefaults({ code: 'Comma', modifiers: ['primary'] }) }])
+  expect(closeItem()).toMatchObject({ role: 'close' })
+  await f.call(DESKTOP_IPC.shortcutsGet, [{ id: 'page.close', defaults: desktopDefaults({ code: 'KeyW', modifiers: ['primary'] }) }])
+  expect(closeItem().role).toBeUndefined()
+})
+
 it('refreshes the native menu only when its accelerator or availability changes', async () => {
   const f = await fixture()
   const close = { id: 'page.close', defaults: desktopDefaults({ code: 'KeyW', modifiers: ['primary'] }) }

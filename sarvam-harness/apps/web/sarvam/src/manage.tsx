@@ -6,6 +6,7 @@ import { Icon } from './icons.tsx'
 import { Dropdown, plain } from './dropdown.tsx'
 import { modelOptions } from './chat.tsx'
 import { VoiceSettingsCard } from './voice-mode.tsx'
+import { Providers } from './providers.tsx'
 import { THEMES } from './themes.ts'
 const logo = (name: string) => new URL(`../../../../packages/experimental/client-ui-connectors/src/client/assets/${name}.svg`, import.meta.url).href
 
@@ -344,7 +345,13 @@ export function Schedules({ harness, onOpen, onCreate }: { harness: Harness; onO
 }
 
 /** One provider key in the app's credential store; a saved key takes priority over the environment. */
-function Credential({ harness, credential, label, hint }: { harness: Harness; credential: string; label: string; hint: string }) {
+export function Credential({ harness, credential, label, hint, onSaved }: {
+  harness: Harness
+  credential: string
+  label: string
+  hint: string
+  onSaved?(): void
+}) {
   const info = useLoad<any>(async () => (await call<any>(harness.remote.credentials.describe([credential])))[credential],
     [harness, credential])
   const [value, setValue] = useState('')
@@ -354,7 +361,7 @@ function Credential({ harness, credential, label, hint }: { harness: Harness; cr
       <div><strong>{label}</strong><small>{info.data?.configured ? `Set ${info.data.masked ?? ''}${info.data.source === 'env' ? ' from the environment' : ''}.` : hint}</small></div>
       <form className="inline-form" onSubmit={(event) => {
         event.preventDefault()
-        void action.run(async () => { await call(harness.remote.credentials.set(credential, value.trim())); setValue(''); await info.reload() })
+        void action.run(async () => { await call(harness.remote.credentials.set(credential, value.trim())); setValue(''); await info.reload(); onSaved?.() })
       }}>
         <input className="field" type="password" autoComplete="off" placeholder={info.data?.configured ? 'Replace key' : 'Paste key'} aria-label={label} value={value} disabled={info.data?.writable === false} onChange={event => setValue(event.target.value)} />
         <button className="button primary" disabled={!value.trim() || action.busy}>Save</button>
@@ -458,17 +465,14 @@ function Namespace({ view, writable, mutate }: { view: any; writable: boolean; m
 export function Settings({ harness, theme, onTheme }: { harness: Harness; theme: string; onTheme(theme: string): void }) {
   const s = useSettings(harness)
   const [query, setQuery] = useState('')
+  const [changed, setChanged] = useState(0)
   const advanced = useMemo(() => (s.settings.data?.namespaces ?? [])
     .filter((view: any) => view.ns.toLowerCase().includes(query.toLowerCase())), [s.settings.data, query])
   return (
     <Page title="Settings" heading="Settings">
       <Status loading={s.settings.loading && !s.settings.data} error={s.settings.error} />
       {s.settings.data?.writable === false && <p className="status">This profile is read only.</p>}
-      <section className="settings-card">
-        <h2>Account</h2>
-        <Credential harness={harness} credential="SARVAM_API_KEY" label="Sarvam API key" hint="Create one at indus.sarvam.ai. Used for Sarvam 105B, voice, translation and documents." />
-        <Credential harness={harness} credential="GROQ_API_KEY" label="Groq API key" hint="Optional. Adds GPT OSS and Qwen models hosted on Groq. Create one at console.groq.com." />
-      </section>
+      <Providers harness={harness} s={s} onChanged={() => setChanged(count => count + 1)} />
       <VoiceSettingsCard />
       <section className="settings-card">
         <h2>Appearance</h2>
@@ -485,7 +489,7 @@ export function Settings({ harness, theme, onTheme }: { harness: Harness; theme:
       {s.settings.data && <>
         <section className="settings-card">
           <h2>Agent</h2>
-          <DefaultModel harness={harness} s={s} />
+          <DefaultModel key={changed} harness={harness} s={s} />
           <NumberSetting s={s} ns="agent-loop" path="maxParallelToolCalls" label="Parallel tool calls" hint="How many tools one step may run at once." />
           <NumberSetting s={s} ns="subagent" path="maxActiveSubagents" label="Helper agents at once" hint="Agents the main agent may delegate to in parallel." />
           <NumberSetting s={s} ns="subagent" path="maxDepth" label="Delegation depth" hint="How many levels of helper agents are allowed." />

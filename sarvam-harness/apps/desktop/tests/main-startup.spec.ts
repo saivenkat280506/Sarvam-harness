@@ -1809,6 +1809,8 @@ describe('desktop main startup', () => {
     harness.app.emit('second-instance')
     expect(window.show).not.toHaveBeenCalled()
     expect(window.focus).not.toHaveBeenCalled()
+    harness.app.emit('second-instance')
+    expect(harness.app.relaunch).toHaveBeenCalledOnce()
     host.exited.resolve()
     await harness.quitCompleted.promise
     expect(harness.trays[0]!.destroy).toHaveBeenCalledOnce()
@@ -1897,6 +1899,19 @@ describe('desktop main startup', () => {
     expect(window.show).toHaveBeenCalledOnce()
     harness.app.emit('activate', {}, true)
     expect(window.show).toHaveBeenCalledOnce()
+  })
+
+  it('does not hide a window reopened while macOS is still leaving fullscreen', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'darwin', arch: 'arm64', resourcesPath: 'desktop-test-resources' })
+    await readyWorkspace()
+    const window = harness.windows[0]!
+    window.fullscreen = true
+    window.setFullScreen.mockImplementationOnce(() => {})
+    window.close()
+    harness.app.emit('activate', {}, false)
+    window.fullscreen = false
+    window.emit('leave-full-screen')
+    expect(window.hide).not.toHaveBeenCalled()
   })
 
   it('skips the confirmation during a macOS shutdown but asks again once a cancelled shutdown returns focus', async () => {

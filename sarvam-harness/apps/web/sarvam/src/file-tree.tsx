@@ -1,8 +1,9 @@
-/** The Files tab: a lazily loaded tree of the chat's folder, name search and a read-only viewer. */
+/** The Files tab: a lazily loaded tree of the chat's folder, name search; a file opens in the panel's viewer. */
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { call, messageOf, useLoad, type Harness } from './harness.ts'
 import { Icon } from './icons.tsx'
 import { Status } from './ui.tsx'
+import { openFile } from './viewer-store.ts'
 
 interface Entry { name: string; type: 'file' | 'directory' | 'other' }
 interface Folder { entries?: Entry[]; truncated?: boolean; error?: string; loading: boolean }
@@ -61,32 +62,15 @@ function rowsOf(folders: Record<string, Folder>, expanded: ReadonlySet<string>, 
 /** @param changeKey Changes whenever the agent logs new file changes, which refreshes the open folders. */
 export function FileTree({ harness, sessionId, changeKey }: { harness: Harness; sessionId: string; changeKey: number | undefined }) {
   const { folders, expanded, toggle, reload } = useTree(harness, sessionId)
-  const [file, setFile] = useState<string>()
   const [query, setQuery] = useState('')
   const [hidden, setHidden] = useState(false)
   const [active, setActive] = useState<string>()
   const tree = useRef<HTMLDivElement>(null)
   useEffect(() => { reload() }, [reload, changeKey])
-  // Back from the viewer rebuilds the tree, so focus returns to the row that opened it.
-  const viewed = useRef(false)
-  useEffect(() => {
-    if (file) viewed.current = true
-    else if (viewed.current) { viewed.current = false; tree.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus() }
-  }, [file])
   const search = useLoad<any>(() => query.trim()
     ? call(harness.remote.workspaceFiles.search(sessionId, {
       query: query.trim(), excludedPaths: [], includeHidden: hidden, respectGitignore: true }))
     : Promise.resolve(undefined), [sessionId, query, hidden])
-  const content = useLoad<any>(() => file
-    ? call(harness.remote.workspaceFiles.read(sessionId, file, {}))
-    : Promise.resolve(undefined), [sessionId, file])
-  if (file) return (
-    <div className="files">
-      <div className="pane-bar"><button className="button" onClick={() => setFile(undefined)}>Back</button><code>{file}</code><span className="grow" /><button className="button" onClick={() => void content.reload()}>Reload</button></div>
-      <Status loading={content.loading} error={content.error} />
-      {content.data && <pre className="file-view">{content.data.text}{content.data.eof ? '' : '\n… (first page only)'}</pre>}
-    </div>
-  )
   const rows = rowsOf(folders, expanded, hidden)
   const entries = rows.filter(row => row.kind === 'entry')
   const current = entries.some(row => row.path === active) ? active : entries[0]?.path
@@ -139,7 +123,7 @@ export function FileTree({ harness, sessionId, changeKey }: { harness: Harness; 
         {/* While searching, never fall back to the tree: it would read as the result. */}
         <Status loading={search.loading} error={search.error} empty={!search.loading && matches.length === 0 && 'No file matches.'} />
         {matches.map(match => (
-          <button key={match.path} className="entry" onClick={() => match.type === 'directory' ? reveal(match.path) : setFile(match.path)}>
+          <button key={match.path} className="entry" onClick={() => match.type === 'directory' ? reveal(match.path) : openFile(match.path)}>
             <Icon name={match.type === 'directory' ? 'folder' : 'file'} /> {match.path}
           </button>
         ))}
@@ -154,7 +138,7 @@ export function FileTree({ harness, sessionId, changeKey }: { harness: Harness; 
               <button key={row.path} type="button" role="treeitem" className="entry tree-item" style={indent} aria-level={row.level}
                 aria-expanded={folder ? expanded.has(row.path) : undefined} tabIndex={row.path === current ? 0 : -1}
                 onFocus={() => setActive(row.path)} onKeyDown={event => keys(event, index)}
-                onClick={() => { setActive(row.path); if (folder) toggle(row.path, !expanded.has(row.path)); else setFile(row.path) }}>
+                onClick={() => { setActive(row.path); if (folder) toggle(row.path, !expanded.has(row.path)); else openFile(row.path) }}>
                 <span className="tree-chevron">{folder && <Icon name="chevron" size={12} />}</span>
                 <Icon name={folder ? 'folder' : 'file'} /><span>{row.entry.name}</span>
               </button>

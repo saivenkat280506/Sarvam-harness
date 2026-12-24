@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ComponentType } from 'react'
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { call, messageOf, useLoad, useSource, type Harness } from './harness.ts'
 import { Chat, CODE_STARTERS, Home } from './chat.tsx'
 import { Panel, TABS, type PanelTab } from './panel.tsx'
+import { clearUrlRequest, closeFile, useOpenedFile, useUrlRequest } from './viewer-store.ts'
 import { Connectors, Plugins, Schedules, Settings } from './manage.tsx'
 import { AgentDetail, Agents, Folders, presetName, presetTone, Skills } from './pages.tsx'
 import { Dictate, Documents, Speech, Transcribe, Translate, Voices } from './studio.tsx'
@@ -11,6 +12,7 @@ import { Icon } from './icons.tsx'
 import { applyTheme, THEMES, themeById } from './themes.ts'
 import { Palette, type Entry } from './palette.tsx'
 import { Onboarding } from './onboarding.tsx'
+import { History } from './history.tsx'
 
 interface Item { id: string; label: string; icon: string; external?: string }
 interface Area {
@@ -32,11 +34,11 @@ const STUDIO_URL = 'https://indus.sarvam.ai/creator-studio'
  */
 const AREAS: Area[] = [
   { id: 'code', label: 'Code', glyph: 'brackets', tone: 'blue', recent: true, sections: [
-    { items: [{ id: '', label: 'New coding chat', icon: 'plus' }, { id: 'projects', label: 'Projects', icon: 'folder' }] },
+    { items: [{ id: '', label: 'New coding chat', icon: 'plus' }, { id: 'history', label: 'History', icon: 'chat' }, { id: 'projects', label: 'Projects', icon: 'folder' }] },
     { title: 'Build', items: [{ id: 'agents', label: 'Agents', icon: 'agent' }, { id: 'skills', label: 'Skills', icon: 'skill' }, { id: 'connectors', label: 'Connectors', icon: 'link' }, { id: 'plugins', label: 'Plugins', icon: 'puzzle' }, { id: 'schedules', label: 'Scheduled tasks', icon: 'clock' }] },
   ] },
   { id: 'cowork', label: 'Cowork', glyph: 'cowork', tone: 'green', recent: true, sections: [{ items: [
-    { id: '', label: 'New chat', icon: 'plus' }, { id: 'knowledge', label: 'Knowledge base', icon: 'book' }, { id: 'agents', label: 'Agents', icon: 'agent' },
+    { id: '', label: 'New chat', icon: 'plus' }, { id: 'history', label: 'History', icon: 'chat' }, { id: 'knowledge', label: 'Knowledge base', icon: 'book' }, { id: 'agents', label: 'Agents', icon: 'agent' },
     { id: 'skills', label: 'Skills', icon: 'skill' }, { id: 'connectors', label: 'Connectors', icon: 'link' }, { id: 'schedules', label: 'Scheduled tasks', icon: 'clock' },
   ] }] },
   { id: 'sarvam', label: 'Sarvam tools', glyph: 'voicebot', tone: 'orange', sections: [
@@ -60,7 +62,7 @@ const go = (to: string) => { window.location.hash = `/${to}` }
 const href = (area: string, page: string) => area === HOME_AREA ? page : page ? `${area}/${page}` : area
 const openSession = (id: string, area = HOME_AREA) => go(href(area, `chat/${encodeURIComponent(id)}`))
 
-function stored(key: string, initial: string) { try { return localStorage.getItem(key) ?? initial } catch { return initial } }
+export function stored(key: string, initial: string) { try { return localStorage.getItem(key) ?? initial } catch { return initial } }
 function store(key: string, value: string) { try { localStorage.setItem(key, value) } catch { /* private window */ } }
 
 async function rename(harness: Harness, id: string, title: string) {
@@ -77,12 +79,13 @@ async function archive(harness: Harness, id: string) {
   return true
 }
 
-function ChatItem({ harness, item, current, waiting, area }: {
+function ChatItem({ harness, item, current, waiting, area, note }: {
   harness: Harness
   item: any
   current: boolean
   waiting: boolean
   area: string
+  note?: string
 }) {
   const [menu, setMenu] = useState(false)
   const [editing, setEditing] = useState<string>()
@@ -108,6 +111,7 @@ function ChatItem({ harness, item, current, waiting, area }: {
     <div className="session-wrap" ref={box}>
       <button className="nav session" aria-current={current || undefined} onClick={() => openSession(item.id, area)} title={error || undefined}>
         <span>{item.displayTitle}</span>
+        {note && <small>{note}</small>}
         {waiting ? <i className="dot waiting" title="Waiting for you" /> : item.running && <i className="spinner small" />}
       </button>
       <button className="session-more icon-button" aria-label={`Options for ${item.displayTitle}`} aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="more" size={18} /></button>
@@ -159,6 +163,38 @@ function useCompletionNotices(sessions: any, pending: readonly { sessionId: stri
   }, [pending])
 }
 
+/** A titled sidebar group that folds; the choice is remembered. */
+function Group({ title, closed = false, children }: { title: string; closed?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(() => stored(`sarvam-group-${title}`, closed ? 'closed' : 'open') === 'open')
+  return (
+    <details className="nav-group" open={open} onToggle={(event) => {
+      const next = event.currentTarget.open
+      setOpen(next); store(`sarvam-group-${title}`, next ? 'open' : 'closed')
+    }}>
+      <summary>{title}<Icon name="chevron" size={12} /></summary>
+      {children}
+    </details>
+  )
+}
+
+/** Registers Command-, with the desktop shell, which also enables the Settings menu item. */
+function useDesktopSettingsShortcut(open: () => void) {
+  const latest = useRef(open)
+  latest.current = open
+  useEffect(() => {
+    const desktop = (window as any).dshDesktop
+    if (!desktop?.shortcuts || !desktop.keyboard) return
+    const unsubscribe = desktop.keyboard.subscribe((input: { kind: string; commandId?: string; code?: string }) => {
+      if (input.kind === 'menu' ? input.commandId === 'settings.open' : input.code === 'Comma') latest.current()
+    })
+    desktop.shortcuts.get([{ id: 'settings.open', defaults: {
+      'desktop:macos': { code: 'Comma', modifiers: ['meta'] },
+      'desktop:windows': { code: 'Comma', modifiers: ['control'] },
+    } }]).catch((error: unknown) => { console.warn('desktop shortcuts unavailable', error) })
+    return unsubscribe
+  }, [])
+}
+
 export function App({ harness }: { harness: Harness }) {
   const [hash, setHash] = useState(window.location.hash)
   const [drawer, setDrawer] = useState(false)
@@ -174,6 +210,10 @@ export function App({ harness }: { harness: Harness }) {
   const [collapsed, setCollapsed] = useState(() => stored('sarvam-sidebar', 'open') === 'closed')
   useEffect(() => store('sarvam-sidebar', collapsed ? 'closed' : 'open'), [collapsed])
   const [panel, setPanel] = useState<PanelTab>()
+  const file = useOpenedFile()
+  const showPanel = (tab: PanelTab | undefined) => { closeFile(); setPanel(tab) }
+  const request = useUrlRequest()
+  useEffect(() => { if (request) setPanel('browser') }, [request?.nonce])
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [nonce, setNonce] = useState(0)
@@ -185,6 +225,8 @@ export function App({ harness }: { harness: Harness }) {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [])
+
+  useDesktopSettingsShortcut(() => go('settings'))
 
   const sessions = useSource<any>(harness.sessions.list)
   const workspaces = useSource<any>(harness.workspaces.list)
@@ -206,6 +248,8 @@ export function App({ harness }: { harness: Harness }) {
   const [renaming, setRenaming] = useState<string>()
   const [topError, setTopError] = useState('')
   useEffect(() => { setRenaming(undefined); setTopError('') }, [sessionId])
+  // A file belongs to the chat it was opened from.
+  useEffect(() => () => { closeFile(); clearUrlRequest() }, [sessionId])
   const workspaceTitle = workspaces.items[0]?.title ?? 'Local workspace'
   // The tab title counts chats waiting on you, so a question is noticed from another tab.
   const waiting = new Set(pending.map(item => item.sessionId)).size
@@ -229,7 +273,7 @@ export function App({ harness }: { harness: Harness }) {
     speech: Speech, transcribe: Transcribe, dictate: Dictate, translate: Translate, documents: Documents, voices: Voices,
   }
   const content = (() => {
-    if (sessionId) return <Chat harness={harness} sessionId={sessionId} onPanel={setPanel} />
+    if (sessionId) return <Chat harness={harness} sessionId={sessionId} onPanel={showPanel} />
     const Shared = pages[page]
     if (Shared) return <Shared />
     switch (`${area.id}:${page}`) {
@@ -237,6 +281,9 @@ export function App({ harness }: { harness: Harness }) {
       case 'sarvam:': case 'sarvam:catalogue': return <Catalogue />
     }
     switch (page) {
+      case 'history': return <History harness={harness} row={(item, note) =>
+        <ChatItem key={item.id} harness={harness} item={item} current={false}
+          waiting={pending.some(entry => entry.sessionId === item.id)} area={area.id} note={note} />} />
       case 'usage': return <Usage />
       case 'connectors': return <Connectors harness={harness} />
       case 'skills': return <Skills harness={harness} onDraft={draft} />
@@ -285,16 +332,12 @@ export function App({ harness }: { harness: Harness }) {
             <button className="icon-button" aria-label="Collapse sidebar" onClick={() => setCollapsed(true)}><Icon name="panel" /></button>
           </div>
           <button className="nav search-row" onClick={() => setPalette(true)}><Icon name="search" /> Search <kbd>⌘K</kbd></button>
-          {area.sections?.map((section, index) => (
-            <div key={index} className="nav-section">
-              {section.title && <h2>{section.title}</h2>}
-              {section.items.map(navItem)}
-            </div>
-          ))}
-          {area.recent && agents.length > 0 && <>
-            <h2>Recent agents</h2>
-            {agents.map((preset: any) => <button key={preset.id} className="nav" aria-current={(page === 'agents' && arg === preset.id) || undefined} onClick={() => go(href(area.id, `agents/${encodeURIComponent(preset.id)}`))}><Flower tone={presetTone(preset)} size={18} eyes /> {presetName(preset)}</button>)}
-          </>}
+          {area.sections?.map((section, index) => section.title
+            ? <Group key={`${area.id}-${section.title}`} title={section.title}>{section.items.map(navItem)}</Group>
+            : <div key={index}>{section.items.map(navItem)}</div>)}
+          {area.recent && agents.length > 0 && <Group title="Recent agents" closed>
+            {agents.map((preset: any) => <button key={preset.id} className="nav" aria-current={(page === 'agents' && arg === preset.id) || undefined} onClick={() => go(href(area.id, `agents/${encodeURIComponent(preset.id)}`))}><Flower tone={presetTone(preset)} size={16} eyes /> {presetName(preset)}</button>)}
+          </Group>}
           {area.recent && <>
             <h2 className="with-action">Recent chats <button className="icon-button" aria-label="Search chats" aria-pressed={searching} onClick={() => { setSearching(!searching); setQuery('') }}><Icon name="search" size={14} /></button></h2>
             {searching && <input className="field" autoFocus placeholder="Search chats" aria-label="Search chats" value={query} onChange={event => setQuery(event.target.value)} />}
@@ -331,7 +374,7 @@ export function App({ harness }: { harness: Harness }) {
           {sessionId && current && <>
             <div className="panel-switch">
               {TABS.map(([tab, label, icon]) => (
-                <button key={tab} className="button" aria-pressed={panel === tab} aria-label={label} title={label} onClick={() => setPanel(panel === tab ? undefined : tab)}><Icon name={icon} /> <span className="tab-label">{label}</span></button>
+                <button key={tab} className="button" aria-pressed={!file && panel === tab} aria-label={label} title={label} onClick={() => showPanel(!file && panel === tab ? undefined : tab)}><Icon name={icon} /> <span className="tab-label">{label}</span></button>
               ))}
             </div>
             <button className="icon-button" aria-label="Duplicate chat" title="Duplicate chat" onClick={() => harness.sessions.fork({ sessionId: current.id, increaseTitle: true }).then(openSession, (cause: unknown) => setTopError(messageOf(cause)))}><Icon name="copy" /></button>
@@ -340,8 +383,8 @@ export function App({ harness }: { harness: Harness }) {
         </div>
         <div className="content">
           {content}
-          {sessionId && current && panel &&
-            <Panel harness={harness} sessionId={sessionId} tab={panel} onTab={setPanel} onClose={() => setPanel(undefined)} />}
+          {sessionId && current && (panel || file) &&
+            <Panel key={sessionId} harness={harness} sessionId={sessionId} tab={panel} file={file} onTab={setPanel} onClose={() => showPanel(undefined)} />}
         </div>
       </main>
     </div>

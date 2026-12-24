@@ -8,7 +8,8 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { applyIndexInjections, getStaticModules } from '@deepseek-ai/dsh-client-web'
 import cuaRemote from '@deepseek-ai/dsh-cua/remote'
-import { App } from './app.tsx'
+import { App, stored } from './app.tsx'
+import { applyTheme } from './themes.ts'
 import { createHarness, createSlot } from './harness.ts'
 import './styles.css'
 
@@ -19,7 +20,7 @@ const HEADLESS = [
 ].map(name => `@deepseek-ai/dsh-${name}`)
 
 const NAMESPACES = [
-  'session', 'workspaceFiles', 'permissionPresets', 'pluginManager', 'mcpManager', 'schedule', 'settings', 'credentials', 'agentPresets', 'skills', 'commands', 'userQuestions', 'directoryPicker',
+  'session', 'workspaceFiles', 'permissionPresets', 'pluginManager', 'mcpManager', 'schedule', 'settings', 'credentials', 'agentPresets', 'skills', 'commands', 'userQuestions', 'directoryPicker', 'llm',
 ]
 
 /** The desktop shell hands over boot injections and the stream URL; a browser page has them inline. */
@@ -47,6 +48,8 @@ async function desktopHandoff(win: any): Promise<void> {
 
 async function boot(container: HTMLElement): Promise<void> {
   const win = window as any
+  // Before the first paint that matters, so a dark theme does not start out light.
+  applyTheme(stored('sarvam-theme', 'light'))
   // The desktop shell draws its own title bar area: leave room for the macOS window buttons and let the top edge drag the window.
   if (win.dshDesktopBoot !== undefined) document.documentElement.classList.add('desktop', ...(/Mac/.test(navigator.platform) ? ['mac'] : []))
   void desktopHandoff(win)

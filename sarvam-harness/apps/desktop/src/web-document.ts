@@ -93,7 +93,10 @@ export async function forwardWebRequest(request: Request, host: string, cookie: 
   const init = { method: request.method, headers, body: request.body, signal: request.signal, duplex: 'half', redirect: 'manual' as const }
   const response = await fetch(target, init)
   const outgoing = new Headers(response.headers)
+  // A byte range is never compressed, and media playback over the application scheme needs its length.
+  const length = response.status === 206 ? outgoing.get('content-length') : null
   for (const name of WITHHELD_RESPONSE_HEADERS) outgoing.delete(name)
+  if (length !== null) outgoing.set('content-length', length)
   if (PLUGIN_BUNDLE_PATH.test(source.pathname)) outgoing.set('cache-control', 'no-store')
   return new Response(response.body, { status: response.status, headers: outgoing })
 }

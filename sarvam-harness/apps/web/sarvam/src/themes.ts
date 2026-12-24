@@ -39,4 +39,6 @@ export function applyTheme(id: string) {
   const theme = themeById(id)
   document.documentElement.dataset.theme = theme.id
   document.documentElement.dataset.mode = theme.dark ? 'dark' : 'light'
+  // The desktop shell watches this to keep native menus, dialogs and window material in the same mode.
+  document.documentElement.dataset.dsThemeSource = theme.dark ? 'dark' : 'light'
 }

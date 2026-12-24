@@ -200,9 +200,13 @@ export function createHarness(ctx: any, computer: Source<any> = idle) {
   let draft = ''
   const takeDraft = () => { const value = draft; draft = ''; return value }
   const setDraft = (value: string) => { draft = value }
+  /** The chat that should open with voice mode on, set by the new-chat screen. */
+  let voiceChat = ''
+  const startVoice = (sessionId: string) => { voiceChat = sessionId }
+  const takeVoice = (sessionId: string) => { const wanted = voiceChat === sessionId; if (wanted) voiceChat = ''; return wanted }
 
   return {
-    takeDraft,
+    takeDraft, startVoice, takeVoice,
     setDraft,
     ctx,
     remote: ctx.remote as any,

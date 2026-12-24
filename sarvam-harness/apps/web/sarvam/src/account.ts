@@ -4,10 +4,10 @@
 export const BILLING_URL = 'https://indus.sarvam.ai/usage'
 
 /**
- * Sarvam 105B list prices per million tokens, in rupees (Sarvam pricing changelog, August 2026).
+ * Sarvam 105B list prices per million tokens, in rupees before GST (api.sarvam.ai/v2/models, 24 December 2026).
  * Shown as an estimate only: plans, discounts and cached-input rates vary by account.
  */
-const RUPEES_PER_MILLION = { input: 29.28, cached: 10.98, output: 73.2 }
+const RUPEES_PER_MILLION = { input: 10, cached: 0.25, output: 25 }
 
 export const compactNumber = (value: number): string => value >= 1_000_000 ? `${(value / 1_000_000).toFixed(1)}M` : value >= 1000 ? `${(value / 1000).toFixed(value >= 10_000 ? 0 : 1)}K` : String(value)
 

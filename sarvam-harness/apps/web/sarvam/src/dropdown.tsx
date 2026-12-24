@@ -20,7 +20,7 @@ const ENGLISH: Record<string, string> = {
 export const languages = (items: readonly (readonly [string, string])[]): Option[] =>
   items.map(([value, label]) => ({ value, label, ...ENGLISH[value] && ENGLISH[value] !== label ? { hint: ENGLISH[value] } : {} }))
 
-export function Dropdown({ value, options, onChange, label, icon, variant = 'pill', placeholder, disabled, searchable, footer }: {
+export function Dropdown({ value, options, onChange, label, icon, variant = 'pill', placeholder, disabled, searchable, footer, className, onOpen }: {
   value: string
   options: readonly Option[]
   onChange(value: string): void
@@ -30,6 +30,10 @@ export function Dropdown({ value, options, onChange, label, icon, variant = 'pil
   variant?: 'pill' | 'quiet' | 'field' | 'small'
   placeholder?: string
   disabled?: boolean
+  /** Extra class on the button; also gives it a tooltip, for places that collapse it to its icon. */
+  className?: string
+  /** Runs each time the menu opens, such as to refresh the options. */
+  onOpen?(): void
   /** Shows a filter box; defaults to on for more than eight options. */
   searchable?: boolean
   /** Extra action rows below the options, such as "Add folder…". */
@@ -71,6 +75,7 @@ export function Dropdown({ value, options, onChange, label, icon, variant = 'pil
 
   useEffect(() => {
     if (!open) return
+    onOpen?.()
     setQuery('')
     setActive(Math.max(0, options.findIndex(option => option.value === value)))
     const close = (event: MouseEvent) => {
@@ -79,6 +84,8 @@ export function Dropdown({ value, options, onChange, label, icon, variant = 'pil
     document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [open])
+  // A refresh can add options above the current one; keep the highlight on the selection.
+  useEffect(() => { if (open && !query) setActive(Math.max(0, options.findIndex(option => option.value === value))) }, [options.length])
   useEffect(() => { list.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' }) }, [active, open])
 
   const commit = (index: number) => {
@@ -103,7 +110,7 @@ export function Dropdown({ value, options, onChange, label, icon, variant = 'pil
 
   let lastGroup: string | undefined
   const button = (
-    <button ref={trigger} type="button" className={`dropdown ${variant}`} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined}
+    <button ref={trigger} type="button" className={`dropdown ${variant}${className ? ` ${className}` : ''}`} title={className ? `${label}: ${current?.label ?? placeholder ?? 'none'}` : undefined} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined}
       aria-label={`${label}: ${current?.label ?? placeholder ?? 'none'}`} disabled={disabled} onClick={() => setOpen(!open)} onKeyDown={keys}>
       {icon ?? current?.icon}
       <span className="dropdown-value">{current?.label ?? placeholder ?? 'Choose'}</span>

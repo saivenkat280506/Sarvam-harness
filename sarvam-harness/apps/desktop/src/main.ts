@@ -267,7 +267,7 @@ function platformLoginUrl(authorizeUrl: string): string {
   return url.href
 }
 
-function createWindow(preload: string, show = false, primary = false): BrowserWindow {
+function createWindow(preload: string, show = false, primary = false, opaque = false): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -283,13 +283,19 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
     // hiddenInset places traffic lights inside the sidebar; sidebar vibrancy
     // needs a transparent window background to show through the page.
     ...(process.platform === 'darwin' ? {
+      // Size and position survive a relaunch; fullscreen is not restored, so launch never jumps Spaces.
+      ...(primary ? { name: 'main', windowStatePersistence: { bounds: true, displayMode: false } } : {}),
       titleBarStyle: 'hiddenInset' as const,
       trafficLightPosition: { x: 16, y: 18 },
-      vibrancy: 'sidebar' as const,
-      // 'active' keeps the vibrancy material stable when the window blurs;
-      // 'followWindow' washes the sidebar out behind an unfocused window.
-      visualEffectState: 'active' as const,
-      backgroundColor: '#00000000',
+      // A page that paints its whole window needs no material behind it: a transparent base only
+      // shows through at the edges while the window opens, resizes and restores.
+      ...(opaque ? { backgroundColor: chromeFallbackFill() } : {
+        vibrancy: 'sidebar' as const,
+        // 'active' keeps the vibrancy material stable when the window blurs;
+        // 'followWindow' washes the sidebar out behind an unfocused window.
+        visualEffectState: 'active' as const,
+        backgroundColor: '#00000000',
+      }),
     } : {}),
     webPreferences: {
       preload,
@@ -316,14 +322,14 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
     // current state so a fullscreen reload does not fall back to windowed CSS.
     window.webContents.on('did-finish-load', sendFullscreen)
   }
-  if (process.platform === 'win32' && primary) {
+  if ((process.platform === 'win32' && primary) || (process.platform === 'darwin' && opaque)) {
     const updateBackground = (): void => {
       if (!window.isDestroyed()) window.setBackgroundColor(chromeFallbackFill())
     }
     nativeTheme.on('updated', updateBackground)
     window.once('closed', () => { nativeTheme.removeListener('updated', updateBackground) })
   }
-  if (process.platform === 'darwin') {
+  if (process.platform === 'darwin' && !opaque) {
     // Deminiaturize reattaches the NSVisualEffectView material late
     // (electron/electron#25368), so a transparent window shows the desktop
     // through the sidebar until then. Paint an opaque base while minimized or
@@ -835,8 +841,8 @@ async function main(): Promise<void> {
 
   // The Sarvam interface is the default page when its build is present; DSH_WEB_UI=classic keeps the original one.
   const frontend = join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend')
-  const webDist = process.env.DSH_WEB_UI !== 'classic' && existsSync(join(frontend, 'dist-sarvam', 'index.html'))
-    ? join(frontend, 'dist-sarvam') : join(frontend, 'dist')
+  const sarvam = process.env.DSH_WEB_UI !== 'classic' && existsSync(join(frontend, 'dist-sarvam', 'index.html'))
+  const webDist = join(frontend, sarvam ? 'dist-sarvam' : 'dist')
   protocol.handle(SCHEME, (request) => {
     const url = new URL(request.url)
     // Shell-owned documents live in the application bundle and never pass through the Host.
@@ -1389,17 +1395,22 @@ async function main(): Promise<void> {
     })
   }
 
+  let cancelPendingHide = (): void => {}
   const hideMainWindow = (window: BrowserWindow): void => {
+    cancelPendingHide()
     if (process.platform === 'darwin' && window.isFullScreen()) {
       // Hiding a fullscreen window leaves an empty black space; leave fullscreen first.
-      window.once('leave-full-screen', () => { if (!window.isDestroyed()) window.hide() })
+      const hide = (): void => { if (!window.isDestroyed()) window.hide() }
+      window.once('leave-full-screen', hide)
+      // Reopening during the exit animation must not be undone by the earlier close.
+      cancelPendingHide = () => { window.removeListener('leave-full-screen', hide) }
       window.setFullScreen(false)
     } else {
       window.hide()
     }
   }
   const createMainWindow = (): BrowserWindow => {
-    const window = createWindow(appPreload, false, true)
+    const window = createWindow(appPreload, false, true, sarvam)
     mainWindow = window
     browserGuests.bind(window, (guest, name) => shortcuts.attachGuest(window, guest, name))
     shortcuts.attach(window)
@@ -1462,6 +1473,7 @@ async function main(): Promise<void> {
     await navigateMain(applicationUrl)
     if (isQuitting() || recovery.active || window.isDestroyed()) return
     if (process.platform === 'win32') window.setBackgroundColor(chromeFallbackFill())
+    cancelPendingHide()
     if (activate) window.show()
     else window.showInactive()
     const wasInWorkspace = enteredWorkspace
@@ -1539,7 +1551,7 @@ async function main(): Promise<void> {
         else app.quit()
       })
       if (isQuitting() || recovery.active || enteredWorkspace) window.close()
-      else mainWindow?.hide()
+      else if (mainWindow !== undefined) hideMainWindow(mainWindow)
     })().finally(() => { openingWelcome = undefined })
     return openingWelcome
   }
@@ -1547,7 +1559,8 @@ async function main(): Promise<void> {
     if (quitting || recovery.active) return
     const state = await readWelcomeState()
     if (isQuitting() || backend.state.phase !== 'ready') return
-    nativeTheme.themeSource = state.themePreference
+    // The Sarvam page owns its theme and publishes it itself; the Host preference would override it.
+    if (!sarvam) nativeTheme.themeSource = state.themePreference
     locale = resolveDesktopStartupLocale(state.localePreference, systemLanguages)
     writeDesktopLocaleCache(app.getPath('userData'), locale.id)
     windowsLanguage = locale.id
@@ -1560,8 +1573,13 @@ async function main(): Promise<void> {
       await enterWorkspace()
     }
   }
+  let reopenRequested = false
   focusPrimaryWindow = () => {
-    if (quitting) return
+    if (quitting) {
+      // Opened again while still shutting down: start a fresh instance once this one has exited.
+      if (!reopenRequested && !skipQuitConfirmation && !sessionEnding) { reopenRequested = true; app.relaunch() }
+      return
+    }
     if (isMandatory()) { mandatoryUI?.focus(); return }
     const window = welcomeWindow ?? mainWindow
     if (window === undefined || window.isDestroyed()) {
@@ -1571,6 +1589,7 @@ async function main(): Promise<void> {
     }
     // Startup and sign-out select the visible window before activation may reveal the workspace.
     if (window === mainWindow && !enteredWorkspace) return
+    if (window === mainWindow) cancelPendingHide()
     if (window.isMinimized()) window.restore()
     window.show()
     window.focus()
@@ -1598,7 +1617,7 @@ async function main(): Promise<void> {
     tray?.dispose()
     stopAccount?.()
     if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) welcomeWindow.hide()
-    if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.hide()
+    if (mainWindow !== undefined && !mainWindow.isDestroyed()) hideMainWindow(mainWindow)
     updateSchedule.dispose()
     updateDialog.dispose()
     mandatoryUI?.dispose()

@@ -1,17 +1,41 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { messageOf } from './harness.ts'
 import { Icon } from './icons.tsx'
+import { isDevServerUrl } from './browser-url.ts'
+import { fileOfHref, looksLikeFile, openFile, openUrl } from './viewer-store.ts'
 
+// The sanitizer drops `file:` and drive-letter addresses; links keep them because a click opens them in the panel.
+DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
+  if (node.tagName === 'A' && data.attrName === 'href' && /^(file:|[a-z]:[\\/])/i.test(data.attrValue)) data.forceKeepAttr = true
+})
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  if (node.tagName === 'CODE' && node.parentElement?.tagName !== 'PRE' && (looksLikeFile(node.textContent ?? '') || isDevServerUrl(node.textContent ?? ''))) node.classList.add('file-ref')
   if (node.tagName === 'A') { node.setAttribute('target', '_blank'); node.setAttribute('rel', 'noreferrer noopener') }
 })
 
-export function Markdown({ text }: { text: string }) {
+/** @param base The file this text came from, which its relative links start at. */
+export function Markdown({ text, base }: { text: string; base?: string }) {
   // Remote images are dropped so a reply cannot make the page call out to an arbitrary address.
   const html = useMemo(() => DOMPurify.sanitize(marked.parse(text, { async: false, breaks: true }) as string, { FORBID_TAGS: ['img', 'style', 'form', 'input'] }), [text])
-  return <div className="markdown" dangerouslySetInnerHTML={{ __html: html }} />
+  const open = (event: MouseEvent) => {
+    const target = event.target as Element
+    const link = target.closest('a')
+    const code = link ? null : target.closest('code.file-ref')
+    // A plain click on a web address opens it in the Browser tab; modified clicks keep their usual meaning.
+    const address = link?.getAttribute('href') ?? (isDevServerUrl(code?.textContent ?? '') ? code!.textContent! : '')
+    if (/^https?:\/\//i.test(address)) {
+      if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) && openUrl(address)) event.preventDefault()
+      return
+    }
+    const path = link ? fileOfHref(link.getAttribute('href') ?? '', base)
+      : code ? fileOfHref(encodeURIComponent(code.textContent ?? ''), base) : undefined
+    if (path === undefined) return
+    event.preventDefault()
+    openFile(path)
+  }
+  return <div className="markdown" onClick={open} onAuxClick={(event) => { if (fileOfHref((event.target as Element).closest('a')?.getAttribute('href') ?? '') !== undefined) event.preventDefault() }} dangerouslySetInnerHTML={{ __html: html }} />
 }
 
 /** Page chrome: a quiet title bar with actions, then a centred column. */
